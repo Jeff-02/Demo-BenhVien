@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button, Card, Checkbox, Col, Divider, Form, Input, InputNumber, Row, Select, Space, Typography, Tag, List, Avatar, Empty } from 'antd';
-import { FaUserEdit, FaNotesMedical, FaPills, FaFlask, FaCheckCircle, FaUserInjured, FaClock, FaSearch, FaChevronRight } from 'react-icons/fa';
+import { FaUserEdit, FaNotesMedical, FaPills, FaFlask, FaCheckCircle, FaUserInjured, FaClock, FaSearch, FaChevronRight, FaMoneyBillWave } from 'react-icons/fa';
 
 const { TextArea } = Input;
 const { Title, Text } = Typography;
