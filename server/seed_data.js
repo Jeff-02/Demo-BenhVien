@@ -44,9 +44,9 @@ db.connect(async (err) => {
         // 3. Thêm Users: 4 Bác sĩ chuyên gia (Trường, Bách, Hải Anh, Đại)
         const doctorsList = [
             ['bs_truong', '123', 'doctor', 'BS. Nguyễn Đức Trường', 'Nội Tổng Hợp'],
-            ['bs_bach', '123', 'doctor', 'BS. Lê Xuân Bách', 'Kho Dược'],
-            ['bs_haianh', '123', 'doctor', 'BS. Lưu Hải Anh', 'Kế Toán / Thanh Toán'],
-            ['bs_dai', '123', 'doctor', 'BS. Lê Đức Đại', 'Lễ Tân / Điều Phối']
+            ['bs_bach', '123', 'doctor', 'BS. Lê Xuân Bách', 'Ngoại Khoa'],
+            ['bs_haianh', '123', 'doctor', 'BS. Lưu Hải Anh', 'Tim Mạch'],
+            ['bs_dai', '123', 'doctor', 'BS. Lê Đức Đại', 'Nhi Khoa']
         ];
         
         for (const doc of doctorsList) {

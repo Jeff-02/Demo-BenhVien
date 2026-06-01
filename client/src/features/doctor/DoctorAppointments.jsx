@@ -25,8 +25,14 @@ function DoctorAppointments({ user, appointments, medicines, completeExam, updat
     return appointments
       .filter(app => Number(app.doctor_id) === Number(doctorId) || Number(app.assignedDoctor) === Number(doctorId) || (app.doctorName && app.doctorName.toLowerCase() === (user?.full_name || user?.name || '').toLowerCase()))
       .sort((a, b) => {
-        const timeA = new Date(a.time_booked || a.created_at || 0);
-        const timeB = new Date(b.time_booked || b.created_at || 0);
+        const getSafeTime = (timeStr) => {
+            if (timeStr && typeof timeStr === 'string' && timeStr.includes(' (')) {
+                return new Date(timeStr.split(' ')[0]).getTime() || 0;
+            }
+            return new Date(timeStr || 0).getTime() || 0;
+        };
+        const timeA = getSafeTime(a.time_booked || a.created_at);
+        const timeB = getSafeTime(b.time_booked || b.created_at);
         return timeB - timeA;
       });
   }, [appointments, user]);

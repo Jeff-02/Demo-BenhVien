@@ -258,8 +258,9 @@ function App() {
           if (res.data.success) {
               alert(res.data.message || "Đặt lịch thành công!");
               // Refresh dữ liệu
-              if (user?.role === 'doctor') fetchDoctorData(user.id);
+              if (user?.role === 'doctor') fetchDoctorData(user.doctorId || user.id);
               else fetchData();
+              return res; // Trả về res để lấy appointmentId
           } else {
               alert(res.data.message); // Hiển thị lỗi trùng lịch từ server
           }
@@ -272,7 +273,7 @@ function App() {
       setData({ ...data, appointments: newApps }); 
       try {
          await updateAppointmentAPI(updated.id, updated); 
-         if (user?.role === 'doctor') fetchDoctorData(user.id); // Refresh lại để chắc chắn
+         if (user?.role === 'doctor') fetchDoctorData(user.doctorId || user.id); // Refresh lại để chắc chắn
       } catch(err) { console.error(err); fetchData(); }
   };
 
@@ -344,7 +345,7 @@ function App() {
                     <Route path="bac-si" element={<QuanliBacSi doctors={data.doctors} addDoctor={handleAddDoctor} />} />
                     <Route path="recep" element={<ReceptionDesk patients={data.patients} doctors={data.doctors} appointments={data.appointments} addAppointment={handleAddAppointment} updateAppointment={handleUpdateAppointment} />} />
                     <Route path="lich-hen" element={<QuanLyLichKham appointments={data.appointments} />} />
-                    <Route path="dang-ky" element={<DangkiLichKham patients={data.patients} appointments={data.appointments} addAppointment={handleAddAppointment} />} />
+                    <Route path="dang-ky" element={<DangkiLichKham user={user} patients={data.patients} appointments={data.appointments} addAppointment={handleAddAppointment} />} />
                     <Route path="pharmacy" element={<KhoDuoc medicines={data.medicines} addMedicine={handleAddMedicine} updateMedicine={handleUpdateMedicine} deleteMedicine={handleDeleteMedicine} dispenseOrder={handleDispenseOrder} />} />
                     <Route path="billing" element={<Billing invoices={data.invoices} payInvoice={handlePayInvoice} />} />
                     <Route path="users" element={<QuanliNhanVien users={data.users} addUser={handleAddUser} updateUser={handleUpdateUser} deleteUser={handleDeleteUser} />} />

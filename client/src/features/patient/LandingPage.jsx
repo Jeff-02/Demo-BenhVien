@@ -3,17 +3,29 @@ import './LandingPage.css';
 import { FaHospitalSymbol, FaCalendarPlus, FaUserMd, FaNotesMedical, FaStar, FaStethoscope,
     FaHeartbeat, FaChild, FaBrain, FaTooth, FaPills, FaSyringe, FaLungs, FaClinicMedical
 } from 'react-icons/fa'
+import QRCode from 'qrcode.react';
+
 function LandingPage({ onLoginClick, user, onLogout, appointments, addAppointment, doctors }) {
     // Hàm format ngày ISO yyyy-MM-dd
-        function formatDateISO(dateStr) {
-            if (!dateStr) return '';
-            const d = new Date(dateStr);
-            const year = d.getFullYear();
-            const month = (d.getMonth() + 1).toString().padStart(2, '0');
-            const day = d.getDate().toString().padStart(2, '0');
-            return `${year}-${month}-${day}`;
-        }
+    function formatDateISO(dateStr) {
+        if (!dateStr) return '';
+        const d = new Date(dateStr);
+        const year = d.getFullYear();
+        const month = (d.getMonth() + 1).toString().padStart(2, '0');
+        const day = d.getDate().toString().padStart(2, '0');
+        return `${year}-${month}-${day}`;
+    }
+
     const [view, setView] = useState('home'); // home | doctors | booking | history
+
+    // Tự động chuyển về trang chủ nếu bị đăng xuất
+    React.useEffect(() => {
+        if (!user) {
+            setView('home');
+            setBookingStep(1);
+            setLastBooking(null);
+        }
+    }, [user]);
     
     // Map tên chuyên khoa sang icon (fallback generic icon)
     const getIconForSpecialty = (spec) => {
@@ -36,13 +48,14 @@ function LandingPage({ onLoginClick, user, onLogout, appointments, addAppointmen
     const [selectedSpecialty, setSelectedSpecialty] = useState('');
     const [selectedDoctor, setSelectedDoctor] = useState(null);
     const [bookingData, setBookingData] = useState({ date: '', shift: '', symptoms: '' });
+    const [lastBooking, setLastBooking] = useState(null);
 
     // Lấy danh sách chuyên khoa unique
     const specialties = [...new Set(doctors.map(d => d.specialty))].filter(Boolean);
     // Lọc bác sĩ theo khoa đã chọn
     const filteredDoctors = doctors.filter(d => d.specialty === selectedSpecialty);
 
-    const handleBook = (e) => {
+    const handleBook = async (e) => {
         e.preventDefault();
         const formattedDate = formatDateISO(bookingData.date);
         const newApp = {
@@ -55,11 +68,21 @@ function LandingPage({ onLoginClick, user, onLogout, appointments, addAppointmen
             specialty: selectedSpecialty,
             status: 'Chờ khám'
         };
-        addAppointment(newApp);
-        alert(`Đặt lịch thành công!\nBác sĩ: ${selectedDoctor.name}\nThời gian: ${bookingData.shift} ngày ${formattedDate}`);
-        setBookingStep(1);
-        setBookingData({ date: '', shift: '', symptoms: '' });
-        setView('history');
+        
+        try {
+            const res = await addAppointment(newApp);
+            setLastBooking({
+                id: res?.data?.appointmentId,
+                doctorName: selectedDoctor.name,
+                specialty: selectedSpecialty,
+                date: formattedDate,
+                time: bookingData.shift
+            });
+            setBookingStep(4);
+        } catch (err) {
+            console.error(err);
+            alert("Lỗi đặt lịch!");
+        }
     };
 
     return (
@@ -355,6 +378,46 @@ function LandingPage({ onLoginClick, user, onLogout, appointments, addAppointmen
                                 </form>
                             </div>
                         )}
+
+                        {/* STEP 4: HIỂN THỊ VÉ KHÁM & QR CODE */}
+                        {bookingStep === 4 && lastBooking && (
+                            <div className="step-box success-box" style={{textAlign: 'center', padding: '40px'}}>
+                                <div style={{fontSize: '60px', color: '#2ecc71', marginBottom: '20px'}}>✅</div>
+                                <h2 style={{color: '#2c3e50'}}>ĐẶT LỊCH THÀNH CÔNG!</h2>
+                                <p style={{color: '#7f8c8d', marginBottom: '30px'}}>Vui lòng lưu lại mã QR dưới đây để làm thủ tục nhanh tại lễ tân.</p>
+                                
+                                <div style={{
+                                    background: 'white', 
+                                    padding: '20px', 
+                                    display: 'inline-block', 
+                                    borderRadius: '15px', 
+                                    boxShadow: '0 10px 25px rgba(0,0,0,0.1)',
+                                    marginBottom: '30px'
+                                }}>
+                                    <QRCode 
+                                        value={JSON.stringify({
+                                            patient_id: user?.patientId || user?.id,
+                                            appointment_id: lastBooking.id
+                                        })}
+                                        size={200}
+                                        level="H"
+                                    />
+                                    <div style={{marginTop: '15px', fontWeight: 'bold', color: '#2563eb'}}>
+                                        Mã số: #{lastBooking.id}
+                                    </div>
+                                </div>
+
+                                <div style={{textAlign: 'left', maxWidth: '400px', margin: '0 auto', background: '#f8fafc', padding: '20px', borderRadius: '10px'}}>
+                                    <p><strong>Bác sĩ:</strong> {lastBooking.doctorName}</p>
+                                    <p><strong>Chuyên khoa:</strong> {lastBooking.specialty}</p>
+                                    <p><strong>Thời gian:</strong> {lastBooking.time} - {lastBooking.date}</p>
+                                </div>
+
+                                <button className="cta-button" style={{marginTop: '30px'}} onClick={() => setView('history')}>
+                                    Xem Lịch Sử Khám
+                                </button>
+                            </div>
+                        )}
                     </div>
                 )}
 
@@ -388,13 +451,19 @@ function LandingPage({ onLoginClick, user, onLogout, appointments, addAppointmen
                                             return matchById || matchByName;
                                         })
                                         .sort((a, b) => {
-                                            // Sắp xếp theo thời gian mới nhất trước
-                                            const timeA = new Date(a.time_booked || a.created_at || 0);
-                                            const timeB = new Date(b.time_booked || b.created_at || 0);
+                                            // Hàm hỗ trợ parse time_booked (vd: "2025-12-06 (07:00-07:30)" -> "2025-12-06")
+                                            const getSafeTime = (timeStr) => {
+                                                if (timeStr && typeof timeStr === 'string' && timeStr.includes(' (')) {
+                                                    return new Date(timeStr.split(' ')[0]).getTime() || 0;
+                                                }
+                                                return new Date(timeStr || 0).getTime() || 0;
+                                            };
+                                            const timeA = getSafeTime(a.time_booked || a.created_at);
+                                            const timeB = getSafeTime(b.time_booked || b.created_at);
                                             return timeB - timeA;
                                         })
                                         .map(app => {
-                                            let timeDisplay = app.time_booked || app.time;
+                                            let timeDisplay = String(app.time_booked || app.time || '');
                                             // Nếu là dd/MM/yyyy thì chuyển về yyyy-MM-dd
                                             if (timeDisplay && timeDisplay.match(/^\d{2}\/\d{2}\/\d{4}/)) {
                                                 const datePart = timeDisplay.split(' ')[0];

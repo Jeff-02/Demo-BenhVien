@@ -1,0 +1,188 @@
+SET FOREIGN_KEY_CHECKS = 0;
+
+-- 1. Xóa và tạo lại Database
+DROP DATABASE IF EXISTS hospital_db;
+CREATE DATABASE IF NOT EXISTS hospital_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE hospital_db;
+
+-- 2. Tạo bảng Users
+CREATE TABLE IF NOT EXISTS users (
+   id INT NOT NULL AUTO_INCREMENT,
+   username VARCHAR(50) NOT NULL UNIQUE,
+   password VARCHAR(255) NOT NULL,
+   role ENUM('admin', 'doctor', 'patient', 'receptionist', 'pharmacist', 'accountant') NOT NULL,
+   full_name VARCHAR(100) NOT NULL,
+   email VARCHAR(100) NULL DEFAULT NULL,
+   google_id VARCHAR(100) NULL DEFAULT NULL,
+   PRIMARY KEY (id)
+) ENGINE = InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 3. Tạo bảng Patients
+CREATE TABLE IF NOT EXISTS patients (
+   id INT NOT NULL AUTO_INCREMENT,
+   user_id INT NULL DEFAULT NULL,
+   year_birth INT NULL DEFAULT NULL,
+   address VARCHAR(255) NULL DEFAULT NULL,
+   phone VARCHAR(20) NULL DEFAULT NULL,
+   gender VARCHAR(10) NULL DEFAULT NULL,
+   PRIMARY KEY (id),
+   CONSTRAINT patients_fk_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 4. Tạo bảng Doctors
+CREATE TABLE IF NOT EXISTS doctors (
+   id INT NOT NULL AUTO_INCREMENT,
+   user_id INT NULL DEFAULT NULL,
+   specialty VARCHAR(100) NULL DEFAULT NULL,
+   PRIMARY KEY (id),
+   CONSTRAINT doctors_fk_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 5. Tạo bảng Medicines
+CREATE TABLE IF NOT EXISTS medicines (
+   id INT AUTO_INCREMENT PRIMARY KEY,
+   name VARCHAR(255) NOT NULL,
+   unit VARCHAR(50) NOT NULL,
+   price DECIMAL(12,2) NOT NULL DEFAULT 0,
+   stock INT NOT NULL DEFAULT 0,
+   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE = InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 6. Tạo bảng Schedules (Lịch làm việc bác sĩ)
+CREATE TABLE IF NOT EXISTS schedules (
+   id INT NOT NULL AUTO_INCREMENT,
+   doctor_id INT NULL DEFAULT NULL,
+   date DATE NULL DEFAULT NULL,
+   time VARCHAR(20) NULL DEFAULT NULL,
+   max_patients INT DEFAULT 1,
+   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+   PRIMARY KEY (id),
+   CONSTRAINT schedules_fk_doctor FOREIGN KEY (doctor_id) REFERENCES doctors (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 7. Tạo bảng Appointments 
+CREATE TABLE IF NOT EXISTS appointments (
+   id INT NOT NULL AUTO_INCREMENT,
+   patient_id INT NULL DEFAULT NULL,
+   doctor_id INT NULL DEFAULT NULL,
+   date_booked DATE NULL DEFAULT NULL,
+   time_slot VARCHAR(50) NULL DEFAULT NULL,
+   symptoms TEXT NULL DEFAULT NULL,
+   result TEXT NULL DEFAULT NULL,
+   fee DECIMAL(12,2) DEFAULT 0.00,
+   status ENUM('Chờ khám','Đang chờ bác sĩ','Đang khám','Chờ xuất thuốc','Thuốc đã xuất','Hoàn thành','Đã hủy') NOT NULL DEFAULT 'Chờ khám',
+   specialty VARCHAR(100) DEFAULT NULL,
+   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+   PRIMARY KEY (id),
+   CONSTRAINT appointments_fk_patient FOREIGN KEY (patient_id) REFERENCES patients (id) ON DELETE SET NULL,
+   CONSTRAINT appointments_fk_doctor FOREIGN KEY (doctor_id) REFERENCES doctors (id) ON DELETE SET NULL
+) ENGINE = InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 8. Tạo bảng Prescriptions
+CREATE TABLE IF NOT EXISTS prescriptions (
+   id INT AUTO_INCREMENT PRIMARY KEY,
+   appointment_id INT NOT NULL,
+   medicine_id INT NOT NULL,
+   quantity INT NOT NULL DEFAULT 1,
+   price DECIMAL(12,2) NOT NULL DEFAULT 0,
+   dosage VARCHAR(255),
+   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+   CONSTRAINT prescriptions_fk_app FOREIGN KEY (appointment_id) REFERENCES appointments (id) ON DELETE CASCADE,
+   CONSTRAINT prescriptions_fk_med FOREIGN KEY (medicine_id) REFERENCES medicines (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 9. Tạo bảng Invoices
+CREATE TABLE IF NOT EXISTS invoices (
+   id INT AUTO_INCREMENT PRIMARY KEY,
+   appointment_id INT NOT NULL UNIQUE,
+   total_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+   status ENUM('Unpaid','Paid') NOT NULL DEFAULT 'Unpaid',
+   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+   CONSTRAINT invoices_fk_app FOREIGN KEY (appointment_id) REFERENCES appointments (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 10. DỮ LIỆU MẪU
+
+-- 10.1 Quản trị viên
+INSERT INTO users (username, password, role, full_name) VALUES 
+('admin', '123', 'admin', 'Quản Trị Viên Hệ Thống');
+
+-- 10.2 Bác sĩ
+INSERT INTO users (username, password, role, full_name) VALUES 
+('bs_truong', '123', 'doctor', 'BS. Nguyễn Đức Trường');
+SET @doctor1_id = LAST_INSERT_ID();
+INSERT INTO doctors (user_id, specialty) VALUES (@doctor1_id, 'Nội Tổng Hợp');
+
+INSERT INTO users (username, password, role, full_name) VALUES 
+('bs_bach', '123', 'doctor', 'BS. Lê Xuân Bách');
+SET @doctor2_id = LAST_INSERT_ID();
+INSERT INTO doctors (user_id, specialty) VALUES (@doctor2_id, 'Ngoại Khoa');
+
+INSERT INTO users (username, password, role, full_name) VALUES 
+('bs_haianh', '123', 'doctor', 'BS. Lưu Hải Anh');
+SET @doctor3_id = LAST_INSERT_ID();
+INSERT INTO doctors (user_id, specialty) VALUES (@doctor3_id, 'Tim Mạch');
+
+INSERT INTO users (username, password, role, full_name) VALUES 
+('bs_dai', '123', 'doctor', 'BS. Lê Đức Đại');
+SET @doctor4_id = LAST_INSERT_ID();
+INSERT INTO doctors (user_id, specialty) VALUES (@doctor4_id, 'Nhi Khoa');
+
+-- 10.3 Nhân viên hỗ trợ
+INSERT INTO users (username, password, role, full_name) VALUES 
+('lt_tranthib', '123', 'receptionist', 'NV. Trần Thị B'),
+('ds_levanc', '123', 'pharmacist', 'NV. Lê Văn C'),
+('kt_nguyenvana', '123', 'accountant', 'NV. Nguyễn Văn A');
+
+-- 10.4 Bệnh nhân
+INSERT INTO users (username, password, role, full_name, email) VALUES 
+('bn_0934567890', '123', 'patient', 'Phạm Văn D', 'pvd@gmail.com');
+SET @patient1_id = LAST_INSERT_ID();
+INSERT INTO patients (user_id, year_birth, address, phone, gender) VALUES 
+(@patient1_id, 1982, 'Hà Nội', '0934567890', 'Nam');
+
+INSERT INTO users (username, password, role, full_name, email) VALUES 
+('bn_0956789012', '123', 'patient', 'Hoàng Thị E', 'hte@gmail.com');
+SET @patient2_id = LAST_INSERT_ID();
+INSERT INTO patients (user_id, year_birth, address, phone, gender) VALUES 
+(@patient2_id, 2000, 'Hà Đông, Hà Nội', '0956789012', 'Nữ');
+
+INSERT INTO users (username, password, role, full_name, email) VALUES 
+('bn_0911223344', '123', 'patient', 'Lê Thị F', 'ltf@gmail.com');
+SET @patient3_id = LAST_INSERT_ID();
+INSERT INTO patients (user_id, year_birth, address, phone, gender) VALUES 
+(@patient3_id, 1992, 'Hà Tây, Hà Nội', '0911223344', 'Nữ');
+
+INSERT INTO users (username, password, role, full_name, email) VALUES 
+('bn_0988776655', '123', 'patient', 'Trần Văn G', 'tvg@gmail.com');
+SET @patient4_id = LAST_INSERT_ID();
+INSERT INTO patients (user_id, year_birth, address, phone, gender) VALUES 
+(@patient4_id, 1985, 'Nam Từ Liêm, Hà Nội', '0988776655', 'Nam');
+
+
+-- 10.5 Thuốc mẫu
+INSERT INTO medicines (name, unit, price, stock) VALUES
+('Paracetamol 500mg', 'viên', 2000, 500),
+('Amoxicillin 500mg', 'viên', 5000, 200),
+('Vitamin C Sủi', 'lọ', 50000, 50),
+('Panadol Extra', 'vỉ', 15000, 100),
+('Thuốc ho Bảo Thanh', 'chai', 35000, 30),
+('Decolgen ND', 'vỉ', 12000, 80),
+('Gaviscon', 'gói', 18000, 150),
+('Strepsils', 'vỉ', 25000, 200);
+
+-- 10.6 Lịch làm việc mẫu
+INSERT INTO schedules (doctor_id, date, time) VALUES
+((SELECT id FROM doctors WHERE user_id = (SELECT id FROM users WHERE username = 'bs_truong')), CURDATE(), '08:00'),
+((SELECT id FROM doctors WHERE user_id = (SELECT id FROM users WHERE username = 'bs_truong')), CURDATE(), '08:30'),
+((SELECT id FROM doctors WHERE user_id = (SELECT id FROM users WHERE username = 'bs_truong')), CURDATE(), '09:00'),
+((SELECT id FROM doctors WHERE user_id = (SELECT id FROM users WHERE username = 'bs_bach')), CURDATE(), '09:00'),
+((SELECT id FROM doctors WHERE user_id = (SELECT id FROM users WHERE username = 'bs_bach')), CURDATE(), '09:30'),
+((SELECT id FROM doctors WHERE user_id = (SELECT id FROM users WHERE username = 'bs_haianh')), CURDATE(), '10:00'),
+((SELECT id FROM doctors WHERE user_id = (SELECT id FROM users WHERE username = 'bs_haianh')), CURDATE(), '10:30'),
+((SELECT id FROM doctors WHERE user_id = (SELECT id FROM users WHERE username = 'bs_dai')), CURDATE(), '14:00'),
+((SELECT id FROM doctors WHERE user_id = (SELECT id FROM users WHERE username = 'bs_dai')), CURDATE(), '14:30');
+
+SET FOREIGN_KEY_CHECKS = 1;

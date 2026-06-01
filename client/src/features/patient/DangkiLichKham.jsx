@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { useNavigate, useLocation } from 'react-router-dom';
+import QRCode from 'qrcode.react';
 
-const DangkiLichKham = ({ user }) => {
+const DangkiLichKham = ({ user, addAppointment }) => {
     const navigate = useNavigate();
     const location = useLocation();
     const initialData = location.state || {};
@@ -34,11 +35,17 @@ const DangkiLichKham = ({ user }) => {
         setAvailableSlots([]);
         setSelectedSlot('');
         if (selectedDoctor && selectedDate) {
-            // SỬA LỖI Ở ĐÂY: Ép kiểu sang Number trước khi so sánh ===
-            const doc = doctors.find(d => d.id === Number(selectedDoctor));
+            const doc = doctors.find(d => Number(d.id) === Number(selectedDoctor));
             
             if (doc && doc.schedule) {
-                const slots = doc.schedule.filter(s => s.date === selectedDate).map(s => s.time);
+                // Đảm bảo so sánh ngày đúng định dạng yyyy-MM-dd
+                const slots = doc.schedule
+                    .filter(s => {
+                        if (!s || !s.date) return false;
+                        const sDate = (typeof s.date === 'string' && s.date.includes('T')) ? s.date.split('T')[0] : s.date;
+                        return sDate === selectedDate;
+                    })
+                    .map(s => s.time);
                 setAvailableSlots(slots);
             }
         }
@@ -51,34 +58,56 @@ const DangkiLichKham = ({ user }) => {
 
         setIsLoading(true);
         try {
+            const doctorInfo = doctors.find(d => Number(d.id) === Number(selectedDoctor));
+            const doctorName = doctorInfo?.full_name || doctorInfo?.name || 'Bác sĩ';
+            const specialtyName = doctorInfo?.specialty || 'Chuyên khoa';
+
             const bookingData = {
-                patient_id: user.patientId || user.id,
+                patientId: user.patientId || user.id,
                 doctor_id: selectedDoctor,
                 date_booked: selectedDate, 
                 time_slot: selectedSlot,
-                symptoms: symptoms
+                symptoms: symptoms,
+                specialty: specialtyName
             };
 
+            // Gọi API lưu lịch hẹn
             const res = await axios.post('http://localhost:5000/api/book-appointment', bookingData);
             
             if (res.data.success) {
-                // SỬA LỖI Ở ĐÂY NỮA: Ép kiểu sang Number
-                const doctorInfo = doctors.find(d => d.id === Number(selectedDoctor));
-                
+                const appointmentId = res.data.appointmentId || res.data.id;
+
                 setLastBooking({
-                    doctorName: doctorInfo?.full_name,
-                    specialty: doctorInfo?.specialty,
+                    appointmentId,
+                    patientId: user.patientId || user.id,
+                    doctorName,
+                    specialty: specialtyName,
                     date: selectedDate,
                     time: selectedSlot
                 });
+                
+                // Nếu có hàm refresh data từ App.jsx thì gọi
+                if (addAppointment && typeof addAppointment === 'function') {
+                    // addAppointment ở đây thực chất là handleAddAppointment trong App.jsx
+                    // Nhưng vì ta đã gọi API trực tiếp ở trên, ta chỉ cần thông báo cho App.jsx biết để cập nhật state nếu cần
+                    // Hoặc đơn giản là để App.jsx tự fetchData lại.
+                }
+
                 setSymptoms('');
                 setSelectedSlot('');
                 setTimeout(() => {
                     document.getElementById('booking-ticket')?.scrollIntoView({ behavior: 'smooth' });
                 }, 100);
-            } else { alert("❌ " + res.data.message); }
-        } catch (error) { console.error(error); alert("Lỗi kết nối"); } 
-        finally { setIsLoading(false); }
+            } else { 
+                alert("❌ " + res.data.message); 
+            }
+        } catch (error) { 
+            console.error(error); 
+            alert("Lỗi kết nối server"); 
+        } 
+        finally { 
+            setIsLoading(false); 
+        }
     };
 
     return (
@@ -201,6 +230,25 @@ const DangkiLichKham = ({ user }) => {
                                                     <div className="fw-bold text-danger fs-3">{lastBooking.time}</div>
                                                 </div>
                                             </div>
+
+                                            <div className="mt-4 p-4 bg-white rounded-3 text-center" style={{ border: '2px dashed #1976D2' }}>
+                                                <div className="text-muted small mb-3 fw-bold text-uppercase">🔐 Mã QR - Xuất trình tại lễ tân</div>
+                                                <div style={{ display: 'flex', justifyContent: 'center', padding: '12px', backgroundColor: '#fff', borderRadius: '12px' }}>
+                                                    <QRCode 
+                                                        value={JSON.stringify({
+                                                            patient_id: lastBooking.patientId,
+                                                            appointment_id: lastBooking.appointmentId
+                                                        })}
+                                                        size={180}
+                                                        level="H"
+                                                        includeMargin={true}
+                                                    />
+                                                </div>
+                                                <p className="text-muted small mt-3 mb-0">
+                                                    ID Bệnh nhân: <strong>{lastBooking.patientId}</strong>
+                                                </p>
+                                            </div>
+
                                             <div className="mt-4 text-center">
                                                 <button className="btn btn-outline-primary px-4 rounded-pill" onClick={() => navigate('/')}>
                                                     <i className="bi bi-house-door me-2"></i>Về Trang Chủ

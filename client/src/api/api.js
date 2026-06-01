@@ -21,6 +21,8 @@ export const addMedicineAPI = (data) => api.post('/medicines', data);
 export const updateMedicineAPI = (id, data) => api.put(`/medicines/${id}`, data);
 export const deleteMedicineAPI = (id) => api.delete(`/medicines/${id}`);
 
+export const getAppointmentDetailsAPI = (appointmentId) => api.get(`/appointments/${appointmentId}`);
+
 export const getPharmacyOrdersAPI = () => api.get('/pharmacy/orders');
 export const dispensePrescriptionAPI = (appointmentId) => api.post(`/pharmacy/dispense/${appointmentId}`);
 export const addPrescriptionAPI = (appointmentId, data) => api.post(`/appointments/${appointmentId}/prescription`, data);

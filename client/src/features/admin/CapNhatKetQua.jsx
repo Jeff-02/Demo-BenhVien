@@ -20,8 +20,14 @@ function CapNhatKetQua({ appointments, doctors, updateAppointment }) {
     const assignedAppointments = appointments
         .filter(a => a.assignedDoctor || a.doctor_id) 
         .sort((a, b) => {
-            const dateA = new Date(a.time || a.time_booked);
-            const dateB = new Date(b.time || b.time_booked);
+            const getSafeTime = (timeStr) => {
+                if (timeStr && typeof timeStr === 'string' && timeStr.includes(' (')) {
+                    return new Date(timeStr.split(' ')[0]).getTime() || 0;
+                }
+                return new Date(timeStr || 0).getTime() || 0;
+            };
+            const dateA = getSafeTime(a.time || a.time_booked);
+            const dateB = getSafeTime(b.time || b.time_booked);
             return dateB - dateA;
         });
 

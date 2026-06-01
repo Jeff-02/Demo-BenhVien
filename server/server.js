@@ -173,7 +173,7 @@ app.get('/api/data', (req, res) => {
     // QUAN TRỌNG: Dùng CONCAT để tạo ra trường 'time_booked' giả cho Frontend hiển thị
     const sqlAppointments = `
         SELECT a.id, a.patient_id, a.doctor_id, a.symptoms, a.status, a.fee, a.result,
-               a.date_booked, a.time_slot,
+               a.date_booked, a.time_slot, a.created_at, a.updated_at,
                CONCAT(DATE_FORMAT(a.date_booked, '%Y-%m-%d'), ' (', a.time_slot, ')') as time_booked,
                u_pat.full_name as patientName, u_doc.full_name as doctorName, d.specialty
         FROM appointments a
@@ -287,6 +287,51 @@ app.get('/api/medicines', (req, res) => {
     });
 });
 
+// 4.1B API LẤY DANH SÁCH BÁC SĨ KÈM LỊCH (Dành cho bệnh nhân đặt lịch)
+app.get('/api/doctors-with-schedule', (req, res) => {
+    const sqlDoctors = `
+        SELECT d.id, d.specialty, u.full_name
+        FROM doctors d
+        JOIN users u ON d.user_id = u.id
+        WHERE u.role = 'doctor'
+        ORDER BY u.full_name
+    `;
+    
+    db.query(sqlDoctors, (err, doctors) => {
+        if (err) {
+            console.error('Lỗi lấy danh sách bác sĩ:', err);
+            return res.json({ success: false, error: err });
+        }
+
+        // Lấy lịch cho từng bác sĩ
+        let processedCount = 0;
+        doctors.forEach((doctor, index) => {
+            const sqlSchedule = `
+                SELECT date, time FROM schedules 
+                WHERE doctor_id = ? 
+                AND date >= CURDATE()
+                ORDER BY date, time
+            `;
+            
+            db.query(sqlSchedule, [doctor.id], (err, schedule) => {
+                if (!err) {
+                    doctors[index].schedule = schedule || [];
+                }
+                
+                processedCount++;
+                if (processedCount === doctors.length) {
+                    res.json({ success: true, doctors });
+                }
+            });
+        });
+
+        // Nếu không có bác sĩ nào
+        if (doctors.length === 0) {
+            res.json({ success: true, doctors: [] });
+        }
+    });
+});
+
 app.post('/api/medicines', (req, res) => {
     const { name, unit, price, stock } = req.body;
     db.query('INSERT INTO medicines (name, unit, price, stock) VALUES (?, ?, ?, ?)', [name, unit, price, stock], (err) => {
@@ -381,7 +426,7 @@ app.get('/api/pharmacy/orders', (req, res) => {
         LEFT JOIN users u_pat ON p.user_id = u_pat.id
         LEFT JOIN doctors doc ON a.doctor_id = doc.id
         LEFT JOIN users u_doc ON doc.user_id = u_doc.id
-        LEFT JOIN doctors d ON doc.id = d.id
+        LEFT JOIN doctors d ON doc.user_id = d.user_id
         LEFT JOIN invoices inv ON a.id = inv.appointment_id
         WHERE a.status = 'Chờ xuất thuốc'
         ORDER BY a.created_at DESC
@@ -483,22 +528,20 @@ app.put('/api/invoices/:id/pay', (req, res) => {
 
 // 5. API ĐẶT LỊCH 
 app.post('/api/appointments', (req, res) => {
-    const { patientId, doctor_id, time_booked, symptoms, specialty, status } = req.body;
+    const { patientId, patient_id, doctor_id, time_booked, symptoms, specialty, status } = req.body;
     
-    console.log('=== ĐẶT LỊCH (Xử lý tương thích) ===');
-    console.log('Input:', time_booked);
+    // Đồng nhất patient_id
+    const finalPatientId = patientId || patient_id;
 
     // 1. Xử lý dữ liệu đầu vào: Tách "YYYY-MM-DD (HH:mm-HH:mm)" thành date và time
     let date_booked = '';
     let time_slot = '';
 
     if (time_booked && time_booked.includes('(')) {
-        // Trường hợp format: "2025-12-06 (07:00-07:30)"
         const parts = time_booked.split(' (');
-        date_booked = parts[0]; // "2025-12-06"
-        time_slot = parts[1].replace(')', ''); // "07:00-07:30"
+        date_booked = parts[0];
+        time_slot = parts[1].replace(')', '');
     } else if (req.body.date_booked && req.body.time_slot) {
-        // Trường hợp Client gửi đúng format mới
         date_booked = req.body.date_booked;
         time_slot = req.body.time_slot;
     } else {
@@ -507,14 +550,14 @@ app.post('/api/appointments', (req, res) => {
 
     // 2. Nếu chưa chọn bác sĩ -> Lưu lịch chờ admin xếp (doctor_id = NULL)
     if (!doctor_id) {
-        const sql = `INSERT INTO appointments (patient_id, doctor_id, date_booked, time_slot, symptoms, status) 
-                     VALUES (?, NULL, ?, ?, ?, ?)`;
-        db.query(sql, [patientId, date_booked, time_slot, symptoms, status || 'Chờ khám'], (err) => {
+        const sql = `INSERT INTO appointments (patient_id, doctor_id, date_booked, time_slot, symptoms, specialty, status) 
+                     VALUES (?, NULL, ?, ?, ?, ?, ?)`;
+        db.query(sql, [finalPatientId, date_booked, time_slot, symptoms, specialty || null, status || 'Chờ khám'], (err, result) => {
             if (err) {
                 console.error('Lỗi lưu:', err);
                 return res.json({ success: false, message: "Lỗi server: " + err.message });
             }
-            res.json({ success: true, message: "Đặt lịch thành công! Admin sẽ xếp bác sĩ cho bạn." });
+            res.json({ success: true, message: "Đặt lịch thành công! Admin sẽ xếp bác sĩ cho bạn.", appointmentId: result.insertId });
         });
         return;
     }
@@ -540,17 +583,16 @@ app.post('/api/appointments', (req, res) => {
 
         // 4. Nếu không trùng - Lưu vào Database 
         const sqlInsert = `
-            INSERT INTO appointments (patient_id, doctor_id, date_booked, time_slot, symptoms, status) 
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO appointments (patient_id, doctor_id, date_booked, time_slot, symptoms, specialty, status) 
+            VALUES (?, ?, ?, ?, ?, ?, ?)
         `;
 
-        db.query(sqlInsert, [patientId, doctor_id, date_booked, time_slot, symptoms, status || 'Chờ khám'], (err) => {
+        db.query(sqlInsert, [finalPatientId, doctor_id, date_booked, time_slot, symptoms, specialty || null, status || 'Chờ khám'], (err, result) => {
             if (err) {
                 console.error('Lỗi insert:', err);
                 return res.json({ success: false, message: "Lỗi lưu lịch hẹn." });
             }
-            console.log('✓ Đã lưu lịch thành công:', date_booked, time_slot);
-            res.json({ success: true, message: "Đặt lịch thành công!" });
+            res.json({ success: true, message: "Đặt lịch thành công!", appointmentId: result.insertId });
         });
     });
 });
@@ -564,6 +606,13 @@ app.put('/api/appointments/:id', (req, res) => {
         if (err) return res.json({ success: false });
         res.json({ success: true });
     });
+});
+
+// 6B. API ĐẶT LỊCH HẸN (từ bệnh nhân - Dùng chung logic với /api/appointments)
+app.post('/api/book-appointment', (req, res) => {
+    // Chuyển hướng sang endpoint /api/appointments để xử lý chung
+    req.url = '/api/appointments';
+    return app._router.handle(req, res);
 });
 
 // 7. API THÊM BÁC SĨ (Admin)
@@ -679,6 +728,15 @@ app.delete('/api/patients/:id', (req, res) => {
 // 8. API ĐĂNG KÝ LỊCH (Bác sĩ) - BỎ SHIFT, KỂM TRA TRÙNG LỊCH
 // server/server.js
 
+// Lấy lịch của bác sĩ
+app.get('/api/doctors/:id/schedule', (req, res) => {
+    const { id } = req.params;
+    db.query("SELECT * FROM schedules WHERE doctor_id = ? ORDER BY date, time", [id], (err, results) => {
+        if (err) return res.status(500).json({ success: false, error: err });
+        res.json({ success: true, schedule: results });
+    });
+});
+
 // --- API BÁC SĨ ĐĂNG KÝ LỊCH (Có trả về lịch mới nhất) ---
 app.post('/api/doctors/:id/schedule', (req, res) => {
     const { id } = req.params;
@@ -715,7 +773,7 @@ app.get('/api/doctors/:id/appointments', (req, res) => {
     const sql = `
         SELECT a.*, 
                CONCAT(DATE_FORMAT(a.date_booked, '%Y-%m-%d'), ' (', a.time_slot, ')') as time_booked,
-               u_pat.full_name as patientName, u_doc.full_name as doctorName, d.specialty, a.doctor_id as assignedDoctor
+               u_pat.full_name as patientName, u_doc.full_name as doctorName, a.specialty, a.doctor_id as assignedDoctor
         FROM appointments a
         LEFT JOIN patients p ON a.patient_id = p.id
         LEFT JOIN users u_pat ON p.user_id = u_pat.id
@@ -773,6 +831,56 @@ app.post('/api/google-login', (req, res) => {
                 });
             });
         }
+    });
+});
+
+
+// API LẤY CHI TIẾT APPOINTMENT + PRESCRIPTIONS + INVOICE
+app.get('/api/appointments/:id', (req, res) => {
+    const { id } = req.params;
+    
+    const sql = `
+        SELECT a.id, a.patient_id, a.doctor_id, a.date_booked, a.time_slot, 
+               a.symptoms, a.result, a.fee, a.status, a.created_at, a.updated_at,
+               CONCAT(DATE_FORMAT(a.date_booked, '%Y-%m-%d'), ' (', a.time_slot, ')') as time_booked,
+               u_pat.full_name AS patientName, u_doc.full_name AS doctorName, d.specialty,
+               inv.id AS invoiceId, inv.total_amount, inv.status AS invoiceStatus
+        FROM appointments a
+        LEFT JOIN patients p ON a.patient_id = p.id
+        LEFT JOIN users u_pat ON p.user_id = u_pat.id
+        LEFT JOIN doctors doc ON a.doctor_id = doc.id
+        LEFT JOIN users u_doc ON doc.user_id = u_doc.id
+        LEFT JOIN doctors d ON doc.user_id = d.user_id
+        LEFT JOIN invoices inv ON a.id = inv.appointment_id
+        WHERE a.id = ?
+    `;
+    
+    db.query(sql, [id], (err, results) => {
+        if (err) return res.json({ success: false, error: err });
+        if (results.length === 0) return res.json({ success: false, message: "Không tìm thấy appointment" });
+        
+        const appointment = results[0];
+        
+        // Lấy prescriptions của appointment
+        const sqlPrescriptions = `
+            SELECT pr.id, pr.medicine_id, pr.quantity, pr.price, pr.dosage,
+                   m.name AS medicineName, m.unit
+            FROM prescriptions pr
+            JOIN medicines m ON pr.medicine_id = m.id
+            WHERE pr.appointment_id = ?
+        `;
+        
+        db.query(sqlPrescriptions, [id], (err, prescriptions) => {
+            if (err) return res.json({ success: false, error: err });
+            
+            res.json({ 
+                success: true, 
+                appointment: {
+                    ...appointment,
+                    prescriptions: prescriptions || []
+                }
+            });
+        });
     });
 });
 

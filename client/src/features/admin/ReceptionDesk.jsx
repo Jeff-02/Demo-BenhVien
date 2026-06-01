@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { FaUserPlus, FaUsers, FaArrowRight, FaHospitalUser, FaCalendarAlt, FaStethoscope } from 'react-icons/fa';
+import { FaUserPlus, FaUsers, FaArrowRight, FaHospitalUser, FaCalendarAlt, FaStethoscope, FaQrcode } from 'react-icons/fa';
+import QRScanner from '../../components/QRScanner';
+import { getAppointmentDetailsAPI } from '../../api/api';
 
 const roomOptions = ['Phòng 101', 'Phòng 102', 'Phòng 103', 'Phòng 201', 'Phòng 202', 'Phòng 301'];
 
@@ -11,6 +13,7 @@ function ReceptionDesk({ patients, doctors, appointments, addAppointment, update
   const [date, setDate] = useState('');
   const [time, setTime] = useState('09:00-10:00');
   const [symptoms, setSymptoms] = useState('');
+  const [showQRScanner, setShowQRScanner] = useState(false);
 
   const specialties = [...new Set(doctors.map(d => d.specialty).filter(Boolean))];
   const availableDoctors = doctors.filter(d => d.specialty === specialty);
@@ -47,6 +50,68 @@ function ReceptionDesk({ patients, doctors, appointments, addAppointment, update
     updateAppointment(updated);
   };
 
+  const handleQRScanSuccess = async (data) => {
+    setShowQRScanner(false);
+
+    const fillFromAppointment = (appointment) => {
+      if (!appointment || !appointment.patient_id) return false;
+
+      setSelectedPatientId(String(appointment.patient_id));
+
+      if (appointment.doctor_id) {
+        setSelectedDoctorId(String(appointment.doctor_id));
+        const doctor = doctors.find(d => Number(d.id) === Number(appointment.doctor_id));
+        if (doctor?.specialty) {
+          setSpecialty(doctor.specialty);
+        } else if (appointment.specialty) {
+          setSpecialty(appointment.specialty);
+        }
+      } else if (appointment.specialty) {
+        setSpecialty(appointment.specialty);
+      }
+      
+      // Tự động điền ngày giờ và triệu chứng từ lịch hẹn đã đặt
+      if (appointment.date_booked) setDate(appointment.date_booked.split('T')[0]);
+      if (appointment.time_slot) setTime(appointment.time_slot);
+      if (appointment.symptoms) setSymptoms(appointment.symptoms);
+
+      const patient = patients.find(p => p.id === Number(appointment.patient_id));
+      if (patient) {
+        alert(`✅ Quét thành công Lịch hẹn #${appointment.id}\nBệnh nhân: ${patient.name}\nBác sĩ: ${appointment.doctorName || 'Chưa xếp'}`);
+      }
+      return true;
+    };
+
+    if (data.appointment_id) {
+      let appointment = appointments.find(app => Number(app.id) === Number(data.appointment_id));
+
+      if (!appointment) {
+        try {
+          const res = await getAppointmentDetailsAPI(data.appointment_id);
+          appointment = res.data?.appointment || null;
+        } catch (err) {
+          console.error('Lỗi lấy chi tiết appointment:', err);
+        }
+      }
+
+      if (fillFromAppointment(appointment)) {
+        return;
+      }
+    }
+
+    if (data.patient_id) {
+      setSelectedPatientId(String(data.patient_id));
+      const patient = patients.find(p => p.id === Number(data.patient_id));
+      if (patient) {
+        console.log('✅ Quét thành công bệnh nhân:', patient.name);
+        return;
+      }
+    }
+
+    alert('❌ Không tìm thấy bệnh nhân từ mã QR');
+    setSelectedPatientId('');
+  };
+
   return (
     <div>
       <div style={{ marginBottom: '24px' }}>
@@ -59,6 +124,41 @@ function ReceptionDesk({ patients, doctors, appointments, addAppointment, update
           <h3 style={{ marginBottom: '20px', fontSize: '1.25rem', display: 'flex', alignItems: 'center', gap: '10px' }}>
             <FaUserPlus /> Đăng ký khám nhanh
           </h3>
+          
+          <div style={{ marginBottom: '20px' }}>
+            <button 
+              type="button"
+              onClick={() => setShowQRScanner(true)}
+              style={{
+                width: '100%',
+                padding: '12px 20px',
+                backgroundColor: '#1565C0',
+                color: 'white',
+                border: 'none',
+                borderRadius: '8px',
+                fontSize: '1rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '10px',
+                transition: 'background-color 0.3s'
+              }}
+              onMouseEnter={(e) => e.target.style.backgroundColor = '#0d47a1'}
+              onMouseLeave={(e) => e.target.style.backgroundColor = '#1565C0'}
+            >
+              <FaQrcode /> Quét Mã QR Bệnh Nhân
+            </button>
+            {selectedPatientId && (
+              <div style={{ marginTop: '10px', padding: '12px', backgroundColor: '#e8f5e9', borderRadius: '8px', color: '#2e7d32', fontSize: '0.9rem' }}>
+                ✅ Đã chọn bệnh nhân: <strong>{patients.find(p => p.id === parseInt(selectedPatientId))?.name}</strong>
+              </div>
+            )}
+          </div>
+
+          <div style={{ textAlign: 'center', color: '#999', margin: '16px 0' }}>— HOẶC —</div>
+
           <form onSubmit={handleSubmit} className="form-section">
             <div className="grid-2">
               <div className="form-group">
@@ -160,6 +260,12 @@ function ReceptionDesk({ patients, doctors, appointments, addAppointment, update
           )}
         </div>
       </div>
+
+      <QRScanner 
+        visible={showQRScanner}
+        onScanSuccess={handleQRScanSuccess}
+        onClose={() => setShowQRScanner(false)}
+      />
     </div>
   );
 }
